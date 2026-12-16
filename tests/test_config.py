@@ -1,13 +1,16 @@
-"""Tests for the shared config defaults.
+"""Tests for the shared config defaults and the connect-path validation.
 
 resolve_ssh_defaults() is the single source of truth for the cloudX/vscode
 directory preference that cli.py, core.py and setup.py used to each
-implement; these tests pin its preference order and that the CLI helper
-does not drift from it.
+implement; these tests pin its preference order, the port bounds connect
+enforces, and that the CLI helper does not drift from the shared resolver.
 """
 
-from cloudx_proxy.cli import detect_ssh_defaults
-from cloudx_proxy.config import resolve_ssh_defaults
+import pytest
+from click.testing import CliRunner
+
+from cloudx_proxy.cli import cli, detect_ssh_defaults
+from cloudx_proxy.config import DEFAULT_PORT, resolve_ssh_defaults, validate_port
 
 
 class TestResolveSshDefaults:
@@ -45,3 +48,31 @@ class TestResolveSshDefaults:
 
         assert (profile, ssh_key) == ("vscode", "vscode")
         assert display == "~/.ssh/vscode"
+
+
+class TestValidatePort:
+    @pytest.mark.parametrize("port", [1, 22, 2222, 65535])
+    def test_valid_ports(self, port):
+        assert validate_port(port) is True
+
+    @pytest.mark.parametrize("port", [0, -1, 65536, 100000])
+    def test_out_of_range_ports(self, port):
+        assert validate_port(port) is False
+
+
+class TestConnectPortValidation:
+    def _run(self, port):
+        return CliRunner().invoke(cli, ["connect", "i-0123456789abcdef0", str(port), "--dry-run"])
+
+    @pytest.mark.parametrize("port", ["0", "65536"])
+    def test_out_of_range_port_is_rejected_before_any_aws_work(self, port):
+        result = self._run(port)
+
+        assert result.exit_code == 1
+        assert "Invalid SSH port" in result.output
+
+    def test_a_valid_port_reaches_the_connection_workflow(self):
+        result = self._run(str(DEFAULT_PORT))
+
+        assert result.exit_code == 0, result.output
+        assert "DRY RUN" in result.output

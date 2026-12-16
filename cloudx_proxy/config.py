@@ -25,8 +25,10 @@ LEGACY_SSH_DIR_NAME = SSH_DIR_PREFERENCE[1]
 DEFAULT_PROFILE = DEFAULT_SSH_DIR_NAME
 DEFAULT_SSH_KEY = DEFAULT_SSH_DIR_NAME
 
-# Default SSH port.
+# SSH port bounds enforced on the connect path.
 DEFAULT_PORT = 22
+MIN_PORT = 1
+MAX_PORT = 65535
 
 
 @dataclass(frozen=True)
@@ -68,3 +70,13 @@ def resolve_ssh_defaults(home: str | Path | None = None) -> SshDefaults:
         ssh_key=DEFAULT_SSH_DIR_NAME,
         ssh_dir=ssh_root / DEFAULT_SSH_DIR_NAME,
     )
+
+
+def validate_port(port: int) -> bool:
+    """True when port is a valid TCP port (1-65535).
+
+    click's ``type=int`` only rejects non-numbers; 0, negatives and values
+    above 65535 would otherwise reach the AWS CLI and fail there with a
+    less obvious error.
+    """
+    return MIN_PORT <= port <= MAX_PORT

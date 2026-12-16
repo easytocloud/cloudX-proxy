@@ -11,7 +11,10 @@ from .config import (
     DEFAULT_PORT,
     DEFAULT_PROFILE,
     DEFAULT_SSH_KEY,
+    MAX_PORT,
+    MIN_PORT,
     resolve_ssh_defaults,
+    validate_port,
 )
 from .core import CloudXProxy, configure_logging, logger
 from .setup import CloudXSetup
@@ -126,6 +129,14 @@ def connect(instance_id: str, port: int, profile: str, region: str, ssh_key: str
             print(color_error(f"Error: Invalid EC2 instance ID format: {instance_id}"), file=sys.stderr)
             print("Instance IDs must start with 'i-' followed by 8 or 17 hexadecimal characters", file=sys.stderr)
             print("Examples: i-1234567890abcdef0 or i-12345678", file=sys.stderr)
+            sys.exit(1)
+
+        # Validate the SSH port before any AWS work: click's type=int only
+        # rejects non-numbers, so 0 or 70000 would otherwise reach the AWS
+        # CLI and fail there with a less obvious error
+        if not validate_port(port):
+            print(color_error(f"Error: Invalid SSH port: {port}"), file=sys.stderr)
+            print(f"Port must be between {MIN_PORT} and {MAX_PORT}", file=sys.stderr)
             sys.exit(1)
 
         client = CloudXProxy(
