@@ -244,7 +244,10 @@ class CloudXProxy:
             # session. Iterating stops at EOF; polling for the exit code inside
             # the loop would spin at 100% CPU if stderr closed while the process
             # was still running.
-            for err_line in process.stderr:
+            stderr_pipe = process.stderr
+            if stderr_pipe is None:  # pragma: no cover - stderr=PIPE guarantees a pipe
+                raise RuntimeError("AWS CLI stderr pipe was not created")
+            for err_line in stderr_pipe:
                 message = err_line.decode(errors='replace').strip()
                 if message:
                     logger.info(message)

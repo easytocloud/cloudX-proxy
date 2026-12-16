@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import boto3
 from botocore.exceptions import ClientError
@@ -285,7 +285,7 @@ class CloudXSetup:
         self.op_agent_sock_snap = Path(self.home_dir) / "snap" / "1password" / "current" / ".1password" / "agent.sock"
         # Set by _check_op_agent() when the agent was found somewhere other
         # than the default socket. None means "write the default".
-        self.op_agent_override = None
+        self.op_agent_override: str | None = None
         
         self.pending_migration = False
         
@@ -311,7 +311,7 @@ class CloudXSetup:
         self.default_env = None
         # Name of the host entry last written, which is not necessarily the
         # configured case: an entry already in the config keeps its own name.
-        self.last_host_entry_name = None
+        self.last_host_entry_name: str | None = None
 
     # On Windows the 1Password SSH agent serves the standard OpenSSH named
     # pipe, which ssh talks to by default. There is no socket file to find
@@ -551,7 +551,10 @@ class CloudXSetup:
         # Interactive prompt
         prompt_text = f"{color_prompt(message)} [{default}]: " if default else f"{color_prompt(message)}: "
         response = input(prompt_text)
-        return response if response else default
+        # An empty answer with no default yields "" rather than None; every
+        # caller validates the result, which rejects "" exactly as it rejects
+        # a missing value.
+        return response if response else (default or "")
 
     def _set_directory_permissions(self, directory: Path) -> bool:
         """Set proper permissions (700) on a directory for Unix-like systems.
@@ -1019,7 +1022,7 @@ class CloudXSetup:
 
         if self.ssh_config_file not in standard_configs:
             # Non-standard config file location, include ssh-config
-            proxy_command += f" --ssh-config {self.quote_shell_argument(self.ssh_config_file)}"
+            proxy_command += f" --ssh-config {self.quote_shell_argument(str(self.ssh_config_file))}"
 
         return proxy_command
         
@@ -1049,7 +1052,7 @@ class CloudXSetup:
         else:
             # Standard SSH key configuration
             # (IdentitiesOnly is now set globally for all cloudX hosts)
-            return f"""    IdentityFile {self.quote_config_value(self.ssh_key_file)}
+            return f"""    IdentityFile {self.quote_config_value(str(self.ssh_key_file))}
 """
 
     # Matches the start of an SSH config section. SSH keywords are
@@ -1072,10 +1075,10 @@ class CloudXSetup:
             where each block is a dict with 'keyword', 'value', 'lines' (raw,
             starting with the header line) and 'leading' (comments above it).
         """
-        preamble = []
-        blocks = []
-        current = None
-        pending = []  # comment/blank lines awaiting the next directive or block
+        preamble: list[str] = []
+        blocks: list[dict[str, Any]] = []
+        current: dict[str, Any] | None = None
+        pending: list[str] = []  # comment/blank lines awaiting the next directive or block
 
         for line in config_content.split('\n'):
             match = self._SECTION_KEYWORD_RE.match(line)
@@ -1397,7 +1400,7 @@ class CloudXSetup:
         Returns:
             dict: Parsed configuration structure
         """
-        result = {
+        result: dict[str, Any] = {
             'version': None,
             'global': None,
             'environments': {},
@@ -1612,8 +1615,8 @@ class CloudXSetup:
 
             # Add host entries sorted by hostname
             if host_lines:
-                sorted_hosts = []
-                current_host = []
+                sorted_hosts: list[str] = []
+                current_host: list[str] = []
                 for line in host_lines:
                     if line.startswith('Host ') and current_host:
                         sorted_hosts.append('\n'.join(current_host))

@@ -327,12 +327,12 @@ def setup(profile: str, ssh_key: str, ssh_config: str, ssh_dir: str, aws_env: st
         print(f"\n{color_error(f'Error: {e!s}')}", file=sys.stderr)
         sys.exit(1)
 
-@cli.command()
+@cli.command('list')
 @click.option('--ssh-config', help='SSH config file to use (default: ~/.ssh/cloudX/config)')
 @click.option('--environment', help='Filter hosts by environment (e.g., dev, prod)')
 @click.option('--detailed', is_flag=True, help='Show detailed information including instance IDs')
 @click.option('--dry-run', is_flag=True, help='Preview list output format')
-def list(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
+def list_hosts(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
     """List configured cloudx-proxy SSH hosts.
     
     This command parses the SSH configuration file and displays all configured cloudx-proxy hosts.
@@ -379,7 +379,7 @@ def list(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
         parsed = setup._parse_ssh_config(config_content)
 
         # Extract hosts from parsed structure
-        environments = {}
+        environments: dict[str, list[tuple[str, str, str, str | None]]] = {}
         generic_hosts = []
 
         # Patterns are shown in the preferred spelling whichever command name
