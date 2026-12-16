@@ -1,3 +1,9 @@
+## [0.18.3](https://github.com/easytocloud/cloudX-proxy/compare/v0.18.2...v0.18.3) (2026-12-16)
+
+### Bug Fixes
+
+* **deps:** bump boto3 from 1.43.126 to 1.44.3 in the runtime group ([28b6e40](https://github.com/easytocloud/cloudX-proxy/commit/28b6e407ff7ee392efd1cf8125978d0490614c6d))
+
 ## [0.18.2](https://github.com/easytocloud/cloudX-proxy/compare/v0.18.1...v0.18.2) (2026-11-18)
 
 ### Bug Fixes
