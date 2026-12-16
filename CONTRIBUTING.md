@@ -21,6 +21,13 @@ uv run ruff check cloudx_proxy tests
 
 # Apply the fixes ruff can make safely
 uv run ruff check --fix cloudx_proxy tests
+
+# Type-check (configuration lives in pyproject.toml under [tool.mypy])
+uv run mypy cloudx_proxy
+
+# Run the tests with the coverage report; CI fails below the
+# [tool.coverage.report] fail_under floor in pyproject.toml
+uv run pytest --cov=cloudx_proxy --cov-report=term-missing
 ```
 
 ### Backward compatibility

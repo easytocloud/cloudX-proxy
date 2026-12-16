@@ -34,6 +34,12 @@ uv run pytest
 
 # Lint (config in pyproject.toml under [tool.ruff])
 uv run ruff check cloudx_proxy tests
+
+# Type-check (config in pyproject.toml under [tool.mypy])
+uv run mypy cloudx_proxy
+
+# Tests with coverage; CI fails below the fail_under floor in pyproject.toml
+uv run pytest --cov=cloudx_proxy --cov-report=term-missing
 ```
 
 `tests/test_backward_compat.py` pins the behaviour existing installations

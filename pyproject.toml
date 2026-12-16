@@ -48,9 +48,11 @@ local_scheme = "no-local-version"
 
 [dependency-groups]
 dev = [
+    "mypy>=2.5.0",
     "pip-audit>=2.7.0",
     "pip-licenses>=5.0.0",
     "pytest>=8.0.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.9.0",
 ]
 
@@ -79,3 +81,17 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
+
+[tool.coverage.report]
+# Floor, not a target: regressions below this fail CI. Raise it as coverage
+# grows (see .ai/roadmap/improvement-roadmap.md Phase 4). Current total is
+# ~72.5%; this is the rounded-down floor.
+fail_under = 72
+
+[tool.mypy]
+python_version = "3.11"
+
+# boto3/botocore ship no type information; treat their imports as Any.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
