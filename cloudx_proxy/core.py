@@ -9,6 +9,8 @@ import time
 import boto3
 from botocore.exceptions import ClientError
 
+from .config import DEFAULT_PORT, DEFAULT_REGION, resolve_ssh_defaults
+
 logger = logging.getLogger("cloudx_proxy")
 
 
@@ -30,7 +32,7 @@ def configure_logging(verbose: bool = False) -> None:
 
 
 class CloudXProxy:
-    def __init__(self, instance_id: str, port: int = 22, profile: str = "vscode",
+    def __init__(self, instance_id: str, port: int = DEFAULT_PORT, profile: str = "vscode",
                  region: str | None = None, ssh_key: str = "vscode", ssh_config: str | None = None,
                  ssh_dir: str | None = None, aws_env: str | None = None, dry_run: bool = False):
         """Initialize CloudX client for SSH tunneling via AWS SSM.
@@ -57,12 +59,12 @@ class CloudXProxy:
             os.environ["AWS_CONFIG_FILE"] = os.path.join(aws_env_dir, "config")
             os.environ["AWS_SHARED_CREDENTIALS_FILE"] = os.path.join(aws_env_dir, "credentials")
         
-        # Set up AWS session with eu-west-1 as default region (skip in dry-run mode)
+        # Set up AWS session with the fallback region as default (skip in dry-run mode)
         if not self.dry_run:
             if not region:
                 # Try to get region from profile first
                 session = boto3.Session(profile_name=profile)
-                region = session.region_name or 'eu-west-1'
+                region = session.region_name or DEFAULT_REGION
             
             self.session = boto3.Session(profile_name=profile, region_name=region)
             self.ssm = self.session.client('ssm')
@@ -74,7 +76,7 @@ class CloudXProxy:
             self.ec2 = None
             self.ec2_connect = None
             if not region:
-                region = 'eu-west-1'  # Default for dry-run display
+                region = DEFAULT_REGION  # Default for dry-run display
         self.region = region
 
         # Set up SSH configuration and key paths
@@ -85,17 +87,8 @@ class CloudXProxy:
             self.ssh_config_file = os.path.expanduser(ssh_config)
             self.ssh_dir = os.path.dirname(self.ssh_config_file)
         else:
-            # Fallback logic: check for cloudX, then vscode, default to cloudX
-            cloudx_dir = os.path.expanduser("~/.ssh/cloudX")
-            vscode_dir = os.path.expanduser("~/.ssh/vscode")
-            
-            if os.path.exists(cloudx_dir):
-                self.ssh_dir = cloudx_dir
-            elif os.path.exists(vscode_dir):
-                self.ssh_dir = vscode_dir
-            else:
-                self.ssh_dir = cloudx_dir
-                
+            # Auto-detect: cloudX dir if present, else legacy vscode, else cloudX
+            self.ssh_dir = str(resolve_ssh_defaults().ssh_dir)
             self.ssh_config_file = os.path.join(self.ssh_dir, "config")
             
         self.ssh_key = os.path.join(self.ssh_dir, f"{ssh_key}.pub")
@@ -196,7 +189,7 @@ class CloudXProxy:
         3. Let the session manager plugin handle the actual data transfer
         """
         if self.dry_run:
-            region = self.region or 'eu-west-1'  # Use initialized region or default
+            region = self.region or DEFAULT_REGION  # Use initialized region or default
             logger.info("[DRY RUN] Would start SSM session with SSH port forwarding")
             logger.info(f"[DRY RUN] Would run: aws ssm start-session --target {self.instance_id} --document-name AWS-StartSSHSession --parameters portNumber={self.port} --profile {self.profile} --region {region}")
             return

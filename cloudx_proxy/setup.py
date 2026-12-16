@@ -23,6 +23,13 @@ from ._op import (
 from .colors import error as color_error
 from .colors import format_command, format_path, header, info, status_symbol, warning
 from .colors import prompt as color_prompt
+from .config import (
+    DEFAULT_PROFILE,
+    DEFAULT_SSH_KEY,
+    LEGACY_SSH_DIR_NAME,
+    SSH_DIR_PREFERENCE,
+    resolve_ssh_defaults,
+)
 
 
 def plural(count: int, singular: str, plural_form: str | None = None) -> str:
@@ -228,7 +235,7 @@ class CloudXSetup:
             self.print_status(f"Error fetching instance tags: {e!s}", False, 2)
             return None, None
     
-    def __init__(self, profile: str = "cloudX", ssh_key: str = "cloudX", ssh_config: str | None = None,
+    def __init__(self, profile: str = DEFAULT_PROFILE, ssh_key: str = DEFAULT_SSH_KEY, ssh_config: str | None = None,
                  ssh_dir: str | None = None, aws_env: str | None = None, op_vault: str | None = None, instance_id: str | None = None,
                  ssh_host_prefix: str = "cloudx", non_interactive: bool = False, dry_run: bool = False):
         """Initialize cloudx-proxy setup.
@@ -290,18 +297,14 @@ class CloudXSetup:
             self.ssh_config_file = Path(os.path.expanduser(ssh_config))
             self.ssh_dir = self.ssh_config_file.parent
         else:
-            # Default logic: check for vscode, but default to cloudX
-            cloudx_dir = Path(self.home_dir) / ".ssh" / "cloudX"
-            vscode_dir = Path(self.home_dir) / ".ssh" / "vscode"
-            
-            if vscode_dir.exists() and not cloudx_dir.exists():
+            # cloudX if present, else the legacy vscode layout (marked for
+            # migration), else cloudX for a fresh install
+            defaults = resolve_ssh_defaults(self.home_dir)
+            self.ssh_dir = defaults.ssh_dir
+            if defaults.ssh_dir.name == LEGACY_SSH_DIR_NAME:
                 # Existing vscode setup found, mark for potential migration
-                self.ssh_dir = vscode_dir
                 self.pending_migration = True
-            else:
-                # Default to cloudX
-                self.ssh_dir = cloudx_dir
-                
+
             self.ssh_config_file = self.ssh_dir / "config"
         
         self.ssh_key_file = self.ssh_dir / f"{ssh_key}"
@@ -999,15 +1002,8 @@ class CloudXSetup:
 
         # Determine what the auto-detected defaults would be for this environment
         # Default profile and ssh-key based on directory: cloudX > vscode > cloudX
-        cloudx_dir = Path(self.home_dir) / ".ssh" / "cloudX"
-        vscode_dir = Path(self.home_dir) / ".ssh" / "vscode"
-
-        if cloudx_dir.exists():
-            default_profile, default_ssh_key = "cloudX", "cloudX"
-        elif vscode_dir.exists():
-            default_profile, default_ssh_key = "vscode", "vscode"
-        else:
-            default_profile, default_ssh_key = "cloudX", "cloudX"
+        defaults = resolve_ssh_defaults(self.home_dir)
+        default_profile, default_ssh_key = defaults.profile, defaults.ssh_key
 
         # Only include profile if it differs from the auto-detected default
         if self.profile != default_profile:
@@ -1018,10 +1014,10 @@ class CloudXSetup:
             proxy_command += f" --ssh-key {self.quote_shell_argument(self.ssh_key)}"
 
         # Only include ssh-dir if it's non-standard (not ~/.ssh/cloudX or ~/.ssh/vscode)
-        standard_cloudx = cloudx_dir / "config"
-        standard_vscode = vscode_dir / "config"
+        ssh_root = Path(self.home_dir) / ".ssh"
+        standard_configs = {ssh_root / name / "config" for name in SSH_DIR_PREFERENCE}
 
-        if self.ssh_config_file not in (standard_cloudx, standard_vscode):
+        if self.ssh_config_file not in standard_configs:
             # Non-standard config file location, include ssh-config
             proxy_command += f" --ssh-config {self.quote_shell_argument(self.ssh_config_file)}"
 
