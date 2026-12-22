@@ -1,3 +1,11 @@
+## [0.18.4](https://github.com/easytocloud/cloudX-proxy/compare/v0.18.3...v0.18.4) (2026-12-22)
+
+### Bug Fixes
+
+* **deps:** bump boto3 from 1.44.3 to 1.44.23 in the runtime group ([c6966ec](https://github.com/easytocloud/cloudX-proxy/commit/c6966ecae4fdb7e739eccbd40c9db262e8acaf93))
+* keep list reading the legacy config when cloudX has none ([1be5c32](https://github.com/easytocloud/cloudX-proxy/commit/1be5c32aff759c702d933658ae3ace7e57adb186))
+* validate SSH port range on connect ([1818406](https://github.com/easytocloud/cloudX-proxy/commit/1818406e2c54400630689e80007d71f14d93baf2))
+
 ## [0.18.3](https://github.com/easytocloud/cloudX-proxy/compare/v0.18.2...v0.18.3) (2026-12-16)
 
 ### Bug Fixes
