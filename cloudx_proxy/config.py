@@ -50,8 +50,8 @@ def resolve_ssh_defaults(home: str | Path | None = None) -> SshDefaults:
     """Resolve the defaults for an unset --profile, --ssh-key or --ssh-dir.
 
     Preference order: ~/.ssh/cloudX if it exists, else ~/.ssh/vscode if it
-    exists, else ~/.ssh/cloudX for a fresh install. setup, connect, list and
-    cleanup all detect through this one function.
+    exists, else ~/.ssh/cloudX for a fresh install. setup, connect and cleanup
+    all detect through this one function; list uses resolve_config_file().
 
     Args:
         home: Absolute home directory to look under; defaults to the user's
@@ -70,6 +70,22 @@ def resolve_ssh_defaults(home: str | Path | None = None) -> SshDefaults:
         ssh_key=DEFAULT_SSH_DIR_NAME,
         ssh_dir=ssh_root / DEFAULT_SSH_DIR_NAME,
     )
+
+
+def resolve_config_file(home: str | Path | None = None) -> Path:
+    """Resolve the SSH config file to read when --ssh-config is unset.
+
+    Looks for the config file rather than its directory: ~/.ssh/cloudX can
+    exist without a config while the hosts still live in ~/.ssh/vscode/config.
+    With no config file anywhere, returns the cloudX path.
+
+    Args:
+        home: Absolute home directory to look under; defaults to the user's
+            real home. Tests pass a temporary directory.
+    """
+    root = Path(home) if home is not None else Path(os.path.expanduser("~"))
+    candidates = [root / ".ssh" / name / "config" for name in SSH_DIR_PREFERENCE]
+    return next((path for path in candidates if path.exists()), candidates[0])
 
 
 def validate_port(port: int) -> bool:

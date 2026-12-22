@@ -10,7 +10,12 @@ import pytest
 from click.testing import CliRunner
 
 from cloudx_proxy.cli import cli, detect_ssh_defaults
-from cloudx_proxy.config import DEFAULT_PORT, resolve_ssh_defaults, validate_port
+from cloudx_proxy.config import (
+    DEFAULT_PORT,
+    resolve_config_file,
+    resolve_ssh_defaults,
+    validate_port,
+)
 
 
 class TestResolveSshDefaults:
@@ -48,6 +53,38 @@ class TestResolveSshDefaults:
 
         assert (profile, ssh_key) == ("vscode", "vscode")
         assert display == "~/.ssh/vscode"
+
+
+class TestResolveConfigFile:
+    def _config(self, home, name):
+        path = home / ".ssh" / name / "config"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+        return path
+
+    def test_prefers_cloudx_when_both_configs_exist(self, tmp_path):
+        self._config(tmp_path, "vscode")
+        cloudx = self._config(tmp_path, "cloudX")
+
+        assert resolve_config_file(home=tmp_path) == cloudx
+
+    def test_cloudx_directory_without_config_does_not_hide_the_legacy_config(self, tmp_path):
+        legacy = self._config(tmp_path, "vscode")
+        (tmp_path / ".ssh" / "cloudX").mkdir()
+
+        assert resolve_config_file(home=tmp_path) == legacy
+
+    def test_defaults_to_cloudx_when_no_config_exists(self, tmp_path):
+        assert resolve_config_file(home=tmp_path) == tmp_path / ".ssh" / "cloudX" / "config"
+
+    def test_list_reads_the_legacy_config(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        self._config(tmp_path, "vscode")
+        (tmp_path / ".ssh" / "cloudX").mkdir()
+
+        result = CliRunner().invoke(cli, ["list"])
+
+        assert "SSH config file not found" not in result.output
 
 
 class TestValidatePort:

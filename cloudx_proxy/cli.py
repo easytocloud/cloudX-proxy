@@ -13,6 +13,7 @@ from .config import (
     DEFAULT_SSH_KEY,
     MAX_PORT,
     MIN_PORT,
+    resolve_config_file,
     resolve_ssh_defaults,
     validate_port,
 )
@@ -347,12 +348,9 @@ def list_hosts(ssh_config: str, environment: str, detailed: bool, dry_run: bool)
     cloudx-proxy list --detailed
     """
     try:
-        # Determine SSH config file path. Without --ssh-config, use the same
-        # directory-based detection connect and cleanup use.
+        # Determine SSH config file path
         config_file = (
-            Path(os.path.expanduser(ssh_config))
-            if ssh_config
-            else resolve_ssh_defaults().ssh_dir / "config"
+            Path(os.path.expanduser(ssh_config)) if ssh_config else resolve_config_file()
         )
         
         if dry_run:
