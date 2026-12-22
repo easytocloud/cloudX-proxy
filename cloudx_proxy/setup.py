@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import boto3
 from botocore.exceptions import ClientError
@@ -23,6 +23,13 @@ from ._op import (
 from .colors import error as color_error
 from .colors import format_command, format_path, header, info, status_symbol, warning
 from .colors import prompt as color_prompt
+from .config import (
+    DEFAULT_PROFILE,
+    DEFAULT_SSH_KEY,
+    LEGACY_SSH_DIR_NAME,
+    SSH_DIR_PREFERENCE,
+    resolve_ssh_defaults,
+)
 
 
 def plural(count: int, singular: str, plural_form: str | None = None) -> str:
@@ -228,7 +235,7 @@ class CloudXSetup:
             self.print_status(f"Error fetching instance tags: {e!s}", False, 2)
             return None, None
     
-    def __init__(self, profile: str = "cloudX", ssh_key: str = "cloudX", ssh_config: str | None = None,
+    def __init__(self, profile: str = DEFAULT_PROFILE, ssh_key: str = DEFAULT_SSH_KEY, ssh_config: str | None = None,
                  ssh_dir: str | None = None, aws_env: str | None = None, op_vault: str | None = None, instance_id: str | None = None,
                  ssh_host_prefix: str = "cloudx", non_interactive: bool = False, dry_run: bool = False):
         """Initialize cloudx-proxy setup.
@@ -278,7 +285,7 @@ class CloudXSetup:
         self.op_agent_sock_snap = Path(self.home_dir) / "snap" / "1password" / "current" / ".1password" / "agent.sock"
         # Set by _check_op_agent() when the agent was found somewhere other
         # than the default socket. None means "write the default".
-        self.op_agent_override = None
+        self.op_agent_override: str | None = None
         
         self.pending_migration = False
         
@@ -290,25 +297,21 @@ class CloudXSetup:
             self.ssh_config_file = Path(os.path.expanduser(ssh_config))
             self.ssh_dir = self.ssh_config_file.parent
         else:
-            # Default logic: check for vscode, but default to cloudX
-            cloudx_dir = Path(self.home_dir) / ".ssh" / "cloudX"
-            vscode_dir = Path(self.home_dir) / ".ssh" / "vscode"
-            
-            if vscode_dir.exists() and not cloudx_dir.exists():
+            # cloudX if present, else the legacy vscode layout (marked for
+            # migration), else cloudX for a fresh install
+            defaults = resolve_ssh_defaults(self.home_dir)
+            self.ssh_dir = defaults.ssh_dir
+            if defaults.ssh_dir.name == LEGACY_SSH_DIR_NAME:
                 # Existing vscode setup found, mark for potential migration
-                self.ssh_dir = vscode_dir
                 self.pending_migration = True
-            else:
-                # Default to cloudX
-                self.ssh_dir = cloudx_dir
-                
+
             self.ssh_config_file = self.ssh_dir / "config"
         
         self.ssh_key_file = self.ssh_dir / f"{ssh_key}"
         self.default_env = None
         # Name of the host entry last written, which is not necessarily the
         # configured case: an entry already in the config keeps its own name.
-        self.last_host_entry_name = None
+        self.last_host_entry_name: str | None = None
 
     # On Windows the 1Password SSH agent serves the standard OpenSSH named
     # pipe, which ssh talks to by default. There is no socket file to find
@@ -548,7 +551,10 @@ class CloudXSetup:
         # Interactive prompt
         prompt_text = f"{color_prompt(message)} [{default}]: " if default else f"{color_prompt(message)}: "
         response = input(prompt_text)
-        return response if response else default
+        # An empty answer with no default yields "" rather than None; every
+        # caller validates the result, which rejects "" exactly as it rejects
+        # a missing value.
+        return response if response else (default or "")
 
     def _set_directory_permissions(self, directory: Path) -> bool:
         """Set proper permissions (700) on a directory for Unix-like systems.
@@ -999,15 +1005,8 @@ class CloudXSetup:
 
         # Determine what the auto-detected defaults would be for this environment
         # Default profile and ssh-key based on directory: cloudX > vscode > cloudX
-        cloudx_dir = Path(self.home_dir) / ".ssh" / "cloudX"
-        vscode_dir = Path(self.home_dir) / ".ssh" / "vscode"
-
-        if cloudx_dir.exists():
-            default_profile, default_ssh_key = "cloudX", "cloudX"
-        elif vscode_dir.exists():
-            default_profile, default_ssh_key = "vscode", "vscode"
-        else:
-            default_profile, default_ssh_key = "cloudX", "cloudX"
+        defaults = resolve_ssh_defaults(self.home_dir)
+        default_profile, default_ssh_key = defaults.profile, defaults.ssh_key
 
         # Only include profile if it differs from the auto-detected default
         if self.profile != default_profile:
@@ -1018,12 +1017,12 @@ class CloudXSetup:
             proxy_command += f" --ssh-key {self.quote_shell_argument(self.ssh_key)}"
 
         # Only include ssh-dir if it's non-standard (not ~/.ssh/cloudX or ~/.ssh/vscode)
-        standard_cloudx = cloudx_dir / "config"
-        standard_vscode = vscode_dir / "config"
+        ssh_root = Path(self.home_dir) / ".ssh"
+        standard_configs = {ssh_root / name / "config" for name in SSH_DIR_PREFERENCE}
 
-        if self.ssh_config_file not in (standard_cloudx, standard_vscode):
+        if self.ssh_config_file not in standard_configs:
             # Non-standard config file location, include ssh-config
-            proxy_command += f" --ssh-config {self.quote_shell_argument(self.ssh_config_file)}"
+            proxy_command += f" --ssh-config {self.quote_shell_argument(str(self.ssh_config_file))}"
 
         return proxy_command
         
@@ -1053,7 +1052,7 @@ class CloudXSetup:
         else:
             # Standard SSH key configuration
             # (IdentitiesOnly is now set globally for all cloudX hosts)
-            return f"""    IdentityFile {self.quote_config_value(self.ssh_key_file)}
+            return f"""    IdentityFile {self.quote_config_value(str(self.ssh_key_file))}
 """
 
     # Matches the start of an SSH config section. SSH keywords are
@@ -1076,10 +1075,10 @@ class CloudXSetup:
             where each block is a dict with 'keyword', 'value', 'lines' (raw,
             starting with the header line) and 'leading' (comments above it).
         """
-        preamble = []
-        blocks = []
-        current = None
-        pending = []  # comment/blank lines awaiting the next directive or block
+        preamble: list[str] = []
+        blocks: list[dict[str, Any]] = []
+        current: dict[str, Any] | None = None
+        pending: list[str] = []  # comment/blank lines awaiting the next directive or block
 
         for line in config_content.split('\n'):
             match = self._SECTION_KEYWORD_RE.match(line)
@@ -1401,7 +1400,7 @@ class CloudXSetup:
         Returns:
             dict: Parsed configuration structure
         """
-        result = {
+        result: dict[str, Any] = {
             'version': None,
             'global': None,
             'environments': {},
@@ -1616,8 +1615,8 @@ class CloudXSetup:
 
             # Add host entries sorted by hostname
             if host_lines:
-                sorted_hosts = []
-                current_host = []
+                sorted_hosts: list[str] = []
+                current_host: list[str] = []
                 for line in host_lines:
                     if line.startswith('Host ') and current_host:
                         sorted_hosts.append('\n'.join(current_host))

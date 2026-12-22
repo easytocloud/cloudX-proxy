@@ -7,11 +7,21 @@ import click
 from . import __version__
 from .colors import error as color_error
 from .colors import format_command, format_hostname, header, info, secondary, success
+from .config import (
+    DEFAULT_PORT,
+    DEFAULT_PROFILE,
+    DEFAULT_SSH_KEY,
+    MAX_PORT,
+    MIN_PORT,
+    resolve_config_file,
+    resolve_ssh_defaults,
+    validate_port,
+)
 from .core import CloudXProxy, configure_logging, logger
 from .setup import CloudXSetup
 
 
-def detect_ssh_defaults() -> tuple:
+def detect_ssh_defaults() -> tuple[str, str, str]:
     """Detect SSH configuration defaults based on directory existence.
 
     Returns:
@@ -20,15 +30,8 @@ def detect_ssh_defaults() -> tuple:
         - Elif ~/.ssh/vscode exists: ("vscode", "vscode", "~/.ssh/vscode")
         - Else: ("cloudX", "cloudX", "~/.ssh/cloudX") [new default]
     """
-    cloudx_dir = Path(os.path.expanduser("~/.ssh/cloudX"))
-    vscode_dir = Path(os.path.expanduser("~/.ssh/vscode"))
-
-    if cloudx_dir.exists():
-        return "cloudX", "cloudX", "~/.ssh/cloudX"
-    elif vscode_dir.exists():
-        return "vscode", "vscode", "~/.ssh/vscode"
-    else:
-        return "cloudX", "cloudX", "~/.ssh/cloudX"
+    defaults = resolve_ssh_defaults()
+    return defaults.profile, defaults.ssh_key, f"~/.ssh/{defaults.ssh_dir.name}"
 
 
 def prefix_from_command_name() -> str:
@@ -83,7 +86,7 @@ Main commands:
 
 @cli.command()
 @click.argument('instance_id')
-@click.argument('port', type=int, default=22)
+@click.argument('port', type=int, default=DEFAULT_PORT)
 @click.option('--profile', default=None, help='AWS profile to use')
 @click.option('--region', help='AWS region (default: from profile, or eu-west-1 if not set)')
 @click.option('--ssh-key', default=None, help='SSH key name to use')
@@ -129,6 +132,14 @@ def connect(instance_id: str, port: int, profile: str, region: str, ssh_key: str
             print("Examples: i-1234567890abcdef0 or i-12345678", file=sys.stderr)
             sys.exit(1)
 
+        # Validate the SSH port before any AWS work: click's type=int only
+        # rejects non-numbers, so 0 or 70000 would otherwise reach the AWS
+        # CLI and fail there with a less obvious error
+        if not validate_port(port):
+            print(color_error(f"Error: Invalid SSH port: {port}"), file=sys.stderr)
+            print(f"Port must be between {MIN_PORT} and {MAX_PORT}", file=sys.stderr)
+            sys.exit(1)
+
         client = CloudXProxy(
             instance_id=instance_id,
             port=port,
@@ -151,8 +162,8 @@ def connect(instance_id: str, port: int, profile: str, region: str, ssh_key: str
         sys.exit(1)
 
 @cli.command()
-@click.option('--profile', default='cloudX', help='AWS profile to use (default: cloudX)')
-@click.option('--ssh-key', default='cloudX', help='SSH key name to use (default: cloudX)')
+@click.option('--profile', default=DEFAULT_PROFILE, help='AWS profile to use (default: cloudX)')
+@click.option('--ssh-key', default=DEFAULT_SSH_KEY, help='SSH key name to use (default: cloudX)')
 @click.option('--ssh-config', help='SSH config file to use (default: ~/.ssh/cloudX/config)')
 @click.option('--ssh-dir', help='Directory for SSH keys and config (default: ~/.ssh/cloudX)')
 @click.option('--aws-env', help='AWS environment directory (default: ~/.aws, use name of directory in ~/.aws/aws-envs/)')
@@ -317,12 +328,12 @@ def setup(profile: str, ssh_key: str, ssh_config: str, ssh_dir: str, aws_env: st
         print(f"\n{color_error(f'Error: {e!s}')}", file=sys.stderr)
         sys.exit(1)
 
-@cli.command()
+@cli.command('list')
 @click.option('--ssh-config', help='SSH config file to use (default: ~/.ssh/cloudX/config)')
 @click.option('--environment', help='Filter hosts by environment (e.g., dev, prod)')
 @click.option('--detailed', is_flag=True, help='Show detailed information including instance IDs')
 @click.option('--dry-run', is_flag=True, help='Preview list output format')
-def list(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
+def list_hosts(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
     """List configured cloudx-proxy SSH hosts.
     
     This command parses the SSH configuration file and displays all configured cloudx-proxy hosts.
@@ -338,19 +349,9 @@ def list(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
     """
     try:
         # Determine SSH config file path
-        if ssh_config:
-            config_file = Path(os.path.expanduser(ssh_config))
-        else:
-            # Check for cloudX config first, then vscode
-            cloudx_config = Path(os.path.expanduser("~/.ssh/cloudX/config"))
-            vscode_config = Path(os.path.expanduser("~/.ssh/vscode/config"))
-            
-            if cloudx_config.exists():
-                config_file = cloudx_config
-            elif vscode_config.exists():
-                config_file = vscode_config
-            else:
-                config_file = cloudx_config
+        config_file = (
+            Path(os.path.expanduser(ssh_config)) if ssh_config else resolve_config_file()
+        )
         
         if dry_run:
             print(f"\n{header('=== cloudX-proxy List (DRY RUN) ===')}\n")
@@ -376,7 +377,7 @@ def list(ssh_config: str, environment: str, detailed: bool, dry_run: bool):
         parsed = setup._parse_ssh_config(config_content)
 
         # Extract hosts from parsed structure
-        environments = {}
+        environments: dict[str, list[tuple[str, str, str, str | None]]] = {}
         generic_hosts = []
 
         # Patterns are shown in the preferred spelling whichever command name
